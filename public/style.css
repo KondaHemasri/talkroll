@@ -540,3 +540,74 @@ dialog::backdrop {
   min-height: 0;
   flex: none;
 }
+
+:root {
+  --tab-height: 64px;
+  --tab-gap: 16px;
+  --bar-clearance: calc(
+    var(--tab-height) + var(--tab-gap) + env(safe-area-inset-bottom, 0px) + 12px
+  );
+}
+main {
+  padding-bottom: var(--bar-clearance);
+}
+html {
+  scroll-padding-bottom: var(--bar-clearance);
+}
+#tabs {
+  bottom: calc(var(--tab-gap) + env(safe-area-inset-bottom, 0px));
+}
+#toast {
+  bottom: var(--bar-clearance);
+}
+#toast button {
+  color: #141612;
+}
+.stack > *,
+.entry label,
+.list,
+input,
+select {
+  min-width: 0;
+}
+.panel,
+.classcard,
+td {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 700px) {
+  :root {
+    --tab-gap: 0px;
+  }
+  .list table {
+    table-layout: fixed;
+  }
+  .list th {
+    overflow-wrap: anywhere;
+  }
+  .list button,
+  .pill {
+    max-width: 100%;
+  }
+  .list .actions {
+    flex-direction: column;
+    align-items: start;
+  }
+  .list .actions button {
+    padding-inline: 6px;
+    gap: 3px;
+  }
+  #live button {
+    flex-wrap: wrap;
+  }
+}
+#toast {
+  pointer-events: none;
+}
+#toast:has(#undo) {
+  position: static;
+  transform: none;
+  width: fit-content;
+  margin: 8px auto;
+  pointer-events: auto;
+}

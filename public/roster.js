@@ -2,6 +2,7 @@ import { distance } from "./parser.js";
 import {
   $,
   api,
+  action,
   btn,
   cancel,
   chooser,
@@ -30,7 +31,7 @@ export function studentForm(refresh, existing) {
       cancel() +
       "</div></form>",
   );
-  $("studentForm").onsubmit = async (e) => {
+  $("studentForm").onsubmit = action(async (e) => {
     e.preventDefault();
     const data = form(e.target);
     await api(
@@ -41,7 +42,7 @@ export function studentForm(refresh, existing) {
     $("dialog").close();
     await refresh();
     note("Student saved.");
-  };
+  });
 }
 export function students(refresh) {
   $("main").innerHTML =
@@ -67,11 +68,17 @@ export function students(refresh) {
       )
       .join("") +
     "</tbody></table></section>";
+  if (!state.roster.length) {
+    const list = $("main").querySelector(".list");
+    list.innerHTML =
+      "<h2>Class roster</h2><p>No students yet. Import a roster or add your first student.</p>";
+  }
   $("import").onclick = () => $("file").click();
   $("add").onclick = () => studentForm(refresh);
-  $("file").onchange = async (e) => {
+  $("file").onchange = action(async (e) => {
     const f = e.target.files[0];
     if (!f) return;
+    e.target.value = "";
     if (f.size > 5e6) throw Error("Choose a file under 5 MB.");
     let data;
     try {
@@ -91,7 +98,7 @@ export function students(refresh) {
     if (data.length > 5001)
       throw Error("Import at most 5,000 students at a time.");
     preview(data, refresh);
-  };
+  });
   for (const s of state.roster) {
     $("edit" + s.id).onclick = () => studentForm(refresh, s);
     $("del" + s.id).onclick = () => {
@@ -103,12 +110,12 @@ export function students(refresh) {
           cancel() +
           "</div>",
       );
-      $("remove").onclick = async () => {
+      $("remove").onclick = action(async () => {
         await api(endpoint("/students/" + s.id), "DELETE");
         $("dialog").close();
         await refresh();
         note("Student removed.");
-      };
+      });
     };
   }
 }
@@ -192,7 +199,7 @@ function preview(data, refresh) {
         rows.filter((r) => !r.skip).length +
         " selected · " +
         issues +
-        " issues to review</p>" +
+        ' issues to review</p><p id="importReason"></p>' +
         body +
         '<div class="actions">' +
         btn("confirmImport", "Confirm import", "check", "primary") +
@@ -234,14 +241,20 @@ function preview(data, refresh) {
       }
     });
     $("confirmImport").disabled = !!issues || rows.every((r) => r.skip);
-    $("confirmImport").onclick = async () => {
+    $("importReason").textContent = rows.every((r) => r.skip)
+      ? "Select a file with at least one student row to import."
+      : issues
+        ? "Resolve or skip the flagged rows to enable Confirm import."
+        : "";
+    $("confirmImport").setAttribute("aria-describedby", "importReason");
+    $("confirmImport").onclick = action(async () => {
       await api(endpoint("/students"), "POST", {
         rows: rows.filter((r) => !r.skip),
       });
       $("dialog").close();
       await refresh();
       note("Roster imported.");
-    };
+    });
   }
   draw();
 }

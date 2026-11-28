@@ -1,6 +1,7 @@
 import {
   $,
   api,
+  action,
   btn,
   cancel,
   chooser,
@@ -34,10 +35,14 @@ export const languageOptions = (value) =>
     )
     .join("");
 let generation = 0,
-  recognition;
+  recognition,
+  preferences;
 export function leaveTake() {
   generation++;
+  window.removeEventListener("preferenceschanged", preferences);
   if (recognition) {
+    recognition.onerror = null;
+    recognition.onstart = null;
     recognition.onend = null;
     recognition.onresult = null;
     recognition.abort();
@@ -45,18 +50,20 @@ export function leaveTake() {
   }
   window.speechSynthesis?.cancel();
 }
-export async function take(refresh) {
+export async function take(initialMode = "attendance") {
   const initial = ++generation;
-  let mode = "attendance",
+  let mode = initialMode,
     base = "",
     values = new Map(),
     issues = [],
     rest = !!state.me.default_present,
+    savedRows = false,
     ready = false,
     dirty = false,
     busy = false,
     sequence = 0,
-    nextTemp = -1;
+    nextTemp = -1,
+    loadMessage = "";
   let roster = [...state.roster],
     limit = 20;
   const interim = new Map();
@@ -78,10 +85,14 @@ export async function take(refresh) {
     btn("mic", "Start listening", "mic", "mic") +
     '<p id="micMessage" aria-live="polite"></p><p id="heard" aria-live="polite"></p><form id="command" class="entry"><label>Type instead<input id="words" autocomplete="off"></label>' +
     btn("apply", "Apply", "next", "primary", "submit") +
-    '</form></section><section class="panel stack"><div class="cardhead"><h2>Review register</h2><span id="draftState"></span></div><p id="summary" aria-live="polite"></p><div id="issues" class="stack"></div><div class="actions">' +
+    '</form><div id="retryHelp" role="status"></div></section><section class="panel stack"><div class="cardhead"><h2>Review register</h2><span id="draftState"></span></div><p id="summary" aria-live="polite"></p><div id="issues" class="stack"></div><div class="actions">' +
     btn("read", "Read back", "sound") +
     btn("confirm", "Confirm", "check", "primary") +
-    '</div><div class="list"><table><thead><tr><th>Roll</th><th>Student</th><th id="valueTitle">Attendance</th></tr></thead><tbody id="live"></tbody></table></div></section></div>';
+    '</div><p id="reason" aria-live="polite"></p><div class="list"><table><thead><tr><th>Roll</th><th>Student</th><th id="valueTitle">Attendance</th></tr></thead><tbody id="live"></tbody></table></div></section></div>';
+  $("examFields").hidden = mode !== "marks";
+  for (const k of ["marks", "attendance"])
+    $(k).classList.toggle("active", k === mode);
+  $("reason").after($("toast"));
   const input = (name) => document.querySelector('[name="' + name + '"]');
   const path = endpoint("/register"),
     undoPath = endpoint("/undo");
@@ -149,10 +160,19 @@ export async function take(refresh) {
     const u = new SpeechSynthesisUtterance(summary());
     u.lang = "en-IN";
     u.rate = state.me.speed;
+    u.onerror = (event) => {
+      if (active() && !["interrupted", "canceled"].includes(event.error))
+        $("micMessage").textContent =
+          "Audio unavailable. Read the review summary below.";
+    };
+    $("micMessage").textContent = "Reading the review summary.";
     window.speechSynthesis.speak(u);
   }
   async function load() {
     const serial = ++sequence;
+    if (recognition) recognition.abort();
+    $("heard").textContent = "";
+    $("retryHelp").textContent = "";
     interim.clear();
     ready = false;
     dirty = false;
@@ -161,13 +181,32 @@ export async function take(refresh) {
     rest = !!state.me.default_present;
     roster = [...state.roster];
     const q = scope();
+    loadMessage = !q.date
+      ? "Choose a register date."
+      : mode === "marks" && !q.exam
+        ? "Enter an exam name."
+        : "Loading register…";
     render();
     if (!q.date || (mode === "marks" && !q.exam)) return;
-    const data = await api(path + "?" + new URLSearchParams(q));
+    let data;
+    try {
+      data = await api(path + "?" + new URLSearchParams(q));
+    } catch (error) {
+      if (!active() || serial !== sequence) return;
+      loadMessage = error.message;
+      render();
+      $("draftState").insertAdjacentHTML(
+        "beforeend",
+        btn("retryRegister", "Retry", "back"),
+      );
+      $("retryRegister").onclick = load;
+      return;
+    }
     if (!active() || serial !== sequence) return;
     base = data.version;
     values = new Map(data.rows.map((r) => [r.student, r.status ?? r.score]));
-    if (data.rows.length) {
+    savedRows = data.rows.length > 0;
+    if (savedRows) {
       rest = false;
       if (mode === "marks")
         input("maximum").value = limit = data.rows[0].maximum;
@@ -182,21 +221,33 @@ export async function take(refresh) {
       ? "Unsaved draft"
       : ready
         ? "Ready"
-        : "Loading…";
+        : loadMessage;
     const invalid = roster.filter(
       (s) =>
         mode === "marks" && val(s) !== null && (val(s) < 0 || val(s) > limit),
     );
-    $("confirm").disabled =
-      busy ||
-      interim.size > 0 ||
-      !ready ||
-      !dirty ||
-      !!issues.length ||
-      !!invalid.length ||
-      !roster.some((s) => val(s) !== null) ||
-      (mode === "marks" && limit <= 0);
+    const reason = busy
+      ? "Saving register…"
+      : !ready
+        ? loadMessage
+        : interim.size
+          ? "Finish speaking before confirming."
+          : issues.length
+            ? "Choose a match or skip each highlighted command."
+            : invalid.length || (mode === "marks" && limit <= 0)
+              ? "Check the highlighted marks and exam maximum."
+              : !dirty
+                ? "Apply a command or edit a row to enable Confirm."
+                : !roster.some((s) => val(s) !== null)
+                  ? "Enter at least one student value."
+                  : "";
+    $("reason").textContent = reason;
+    $("confirm").disabled = !!reason;
+    $("confirm").setAttribute("aria-describedby", "reason");
     $("apply").disabled = !ready || busy;
+    $("apply").setAttribute("aria-describedby", "reason");
+    $("mic").disabled = !Recognition || !ready || busy;
+    $("mic").setAttribute("aria-describedby", "micMessage reason");
     $("live").innerHTML = roster
       .map((s) => {
         const v = val(s);
@@ -210,7 +261,9 @@ export async function take(refresh) {
           s.roll +
           "</td><td>" +
           esc(s.name) +
-          '</td><td><button class="' +
+          '</td><td><button aria-label="' +
+          esc("Edit " + s.name + ", " + (v ?? "Unmarked")) +
+          '" class="' +
           (invalid.includes(s) ? "bad" : mode === "attendance" ? esc(v) : "") +
           '" data-edit="' +
           s.id +
@@ -232,7 +285,9 @@ export async function take(refresh) {
             buttons = choices
               .map(
                 (s) =>
-                  '<button data-choice="' +
+                  '<button aria-label="' +
+                  esc("Choose " + s.name + ", roll " + s.roll) +
+                  '" data-choice="' +
                   s.id +
                   '" data-i="' +
                   i +
@@ -409,21 +464,26 @@ export async function take(refresh) {
         rows,
       });
       if (!active()) return;
-      state.roster = await api(endpoint("/students"));
+      const updated = await api(endpoint("/students"));
+      if (!active()) return;
+      state.roster = updated;
       await load();
+      if (!active()) return;
       note("Register saved.", 10000);
       const toast = $("toast");
       toast.innerHTML = "Register saved. " + btn("undo", "Undo", "back");
       const undo = $("undo");
       toast.hidden = false;
-      undo.onclick = async () => {
+      undo.onclick = action(async () => {
         await api(undoPath, "POST", { token: result.token });
         note("Save undone.");
         if (active()) {
-          state.roster = await api(endpoint("/students"));
+          const updated = await api(endpoint("/students"));
+          if (!active()) return;
+          state.roster = updated;
           await load();
         }
-      };
+      });
       setTimeout(() => {
         if (undo.isConnected) toast.hidden = true;
       }, 10000);
@@ -437,13 +497,20 @@ export async function take(refresh) {
     $("heard").textContent = "Heard: " + (text || "…");
     const p = parse(text, roster, mode, limit);
     if (p.confirm) {
-      confirm();
+      $("confirm").disabled
+        ? note($("reason").textContent)
+        : $("confirm").click();
       return;
     }
-    if (!text.trim()) {
-      note(p.errors[0]);
-      return;
-    }
+    const misunderstood =
+      p.errors.length || (!p.entries.length && !p.rest && p.maximum === limit);
+    $("retryHelp").textContent = misunderstood
+      ? "Try again with a name or roll number. " +
+        (mode === "marks"
+          ? "Examples: Anil 18 · Sita 15 · roll 7 got 12."
+          : "Examples: Sita absent · roll 14 late · Rahul present.")
+      : "";
+    if (!p.entries.length && !p.rest && p.maximum === limit) return;
     if (mode === "marks") {
       limit = p.maximum;
       input("maximum").value = limit;
@@ -481,6 +548,7 @@ export async function take(refresh) {
     let heard = false,
       failed = false;
     rec.onstart = () => {
+      $("mic").setAttribute("aria-label", "Stop listening");
       $("mic").innerHTML = icon("mic") + "Stop listening";
       $("micMessage").textContent = "Listening…";
     };
@@ -515,6 +583,7 @@ export async function take(refresh) {
       if (!active()) return;
       interim.clear();
       render();
+      $("mic").setAttribute("aria-label", "Start listening");
       $("mic").innerHTML = icon("mic") + "Start listening";
       if (!failed)
         $("micMessage").textContent = heard
@@ -543,7 +612,12 @@ export async function take(refresh) {
     limit = Number(e.target.value);
     setStatus();
   };
+  preferences = () => {
+    if (!savedRows) rest = !!state.me.default_present;
+    render();
+  };
+  window.addEventListener("preferenceschanged", preferences);
   $("read").onclick = speak;
-  $("confirm").onclick = confirm;
+  $("confirm").onclick = action(confirm);
   await load();
 }

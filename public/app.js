@@ -3,9 +3,12 @@ import { take, leaveTake, languageOptions } from "./take.js";
 import {
   $,
   api,
+  action,
   btn,
+  chooser,
   cancel,
   endpoint,
+  emptyState,
   esc,
   field,
   form,
@@ -23,8 +26,17 @@ const tabs = {
   Students: "people",
   Reports: "report",
 };
+let navigation = 0;
 function auth(signup = false) {
-  state.me = null;
+  navigation++;
+  leaveTake();
+  $("dialog").close();
+  $("toast").hidden = true;
+  $("toast").replaceChildren();
+  $("dialogBody").replaceChildren();
+  $("main").before($("toast"));
+  Object.assign(state, { me: null, classes: [], roster: [], id: null });
+  $("tabs").replaceChildren();
   $("tabs").hidden = true;
   $("profile").innerHTML = "";
   const heights = [
@@ -60,18 +72,24 @@ function auth(signup = false) {
     state.id = null;
     await go("Home");
   }
-  $("authForm").onsubmit = (e) => {
+  $("authForm").onsubmit = action((e) => {
     e.preventDefault();
     return enter(signup ? "signup" : "login", form(e.target));
-  };
-  $("demo").onclick = async () => {
+  });
+  $("demo").onclick = action(async () => {
     $("demo").disabled = true;
+    $("demo").innerHTML = icon("people") + "Opening demo…";
+    $("demo").setAttribute("aria-label", "Opening demo");
     try {
       await enter("demo", {});
     } finally {
-      if ($("demo")) $("demo").disabled = false;
+      if ($("demo")) {
+        $("demo").disabled = false;
+        $("demo").innerHTML = icon("people") + "Try demo teacher";
+        $("demo").setAttribute("aria-label", "Try demo teacher");
+      }
     }
-  };
+  });
 }
 function addClass() {
   modal(
@@ -84,13 +102,13 @@ function addClass() {
       cancel() +
       "</div></form>",
   );
-  $("classForm").onsubmit = async (e) => {
+  $("classForm").onsubmit = action(async (e) => {
     e.preventDefault();
     const c = await api("/classes", "POST", form(e.target));
     state.id = c.id;
     $("dialog").close();
     await go("Students");
-  };
+  });
 }
 function home() {
   const hour = Number(
@@ -119,7 +137,9 @@ function home() {
     state.classes
       .map(
         (c) =>
-          '<button class="classcard" id="c' +
+          '<button class="classcard" aria-label="' +
+          esc("Open " + c.name + "-" + c.section + ", " + c.subject) +
+          '" id="c' +
           c.id +
           '"><span class="cardhead"><span class="tileicon">' +
           icon("book") +
@@ -136,7 +156,7 @@ function home() {
           "</small></button>",
       )
       .join("") +
-    '<button class="addcard" id="addClass">' +
+    '<button aria-label="Add class" class="addcard" id="addClass">' +
     icon("plus") +
     "Add class</button></div>";
   $("addClass").onclick = addClass;
@@ -149,37 +169,56 @@ function home() {
       }),
   );
 }
-async function go(tab) {
+async function go(tab, mode = "attendance") {
+  $("main").before($("toast"));
   leaveTake();
   state.tab = tab;
-  state.classes = await api("/classes");
-  state.id =
-    state.classes.find((c) => c.id === state.id)?.id || state.classes[0]?.id;
-  state.roster = state.id ? await api(endpoint("/students")) : [];
-  $("profile").innerHTML = btn("settings", "Profile", "user");
-  $("settings").onclick = settings;
-  $("tabs").hidden = false;
-  $("tabs").innerHTML = Object.entries(tabs)
-    .map(([s, k]) => btn("tab" + s, s, k, s === tab ? "selected" : ""))
-    .join("");
-  Object.keys(tabs).forEach((t) => ($("tab" + t).onclick = () => go(t)));
-  if (tab === "Home") home();
-  else if (!state.id) {
-    $("main").innerHTML =
-      "<h1>" +
-      tab +
-      '</h1><section class="hero"><h2>Add your first class</h2>' +
-      btn("addClass", "Add class", "plus", "primary") +
-      "</section>";
-    $("addClass").onclick = addClass;
-  } else if (tab === "Students") students(() => go("Students"));
-  else if (tab === "Take") await take(() => go("Take"));
-  else if (tab === "Reports") await reports();
-  if ($("classChoice"))
-    $("classChoice").onchange = (e) => {
-      state.id = Number(e.target.value);
-      return go(tab);
-    };
+  const visit = ++navigation;
+  $("main").innerHTML = '<p role="status">Loading ' + tab + "…</p>";
+  window.scrollTo(0, 0);
+  try {
+    const classes = await api("/classes");
+    if (visit !== navigation) return;
+    state.classes = classes;
+    state.id =
+      state.classes.find((c) => c.id === state.id)?.id || state.classes[0]?.id;
+    const roster = state.id ? await api(endpoint("/students")) : [];
+    if (visit !== navigation) return;
+    state.roster = roster;
+    $("profile").innerHTML = btn("settings", "Profile", "user");
+    $("settings").onclick = settings;
+    $("tabs").hidden = false;
+    $("tabs").innerHTML = Object.entries(tabs)
+      .map(([s, k]) => btn("tab" + s, s, k, s === tab ? "selected" : ""))
+      .join("");
+    Object.keys(tabs).forEach((t) => ($("tab" + t).onclick = () => go(t)));
+    if (tab === "Home") home();
+    else if (!state.id) {
+      $("main").innerHTML =
+        "<h1>" +
+        tab +
+        '</h1><section class="hero"><h2>Add your first class</h2>' +
+        btn("addClass", "Add class", "plus", "primary") +
+        "</section>";
+      $("addClass").onclick = addClass;
+    } else if (tab === "Take" && !roster.length) {
+      $("main").innerHTML =
+        "<h1>Take register</h1>" +
+        chooser() +
+        emptyState(
+          "No students in this class yet.",
+          "Manage students",
+          "people",
+        );
+      $("emptyAction").onclick = () => go("Students");
+    } else if (tab === "Students") students(() => go("Students"));
+    else if (tab === "Take") await take(mode);
+    else if (tab === "Reports") await reports((mode) => go("Take", mode));
+  } catch (error) {
+    if (visit !== navigation) return;
+    $("main").innerHTML = emptyState(error.message, "Retry " + tab, "back");
+    $("emptyAction").onclick = () => go(tab);
+  }
 }
 function settings() {
   const me = state.me;
@@ -211,7 +250,7 @@ function settings() {
       "</div></form>" +
       btn("logout", "Log out", "next"),
   );
-  $("prefs").onsubmit = async (e) => {
+  $("prefs").onsubmit = action(async (e) => {
     e.preventDefault();
     const d = form(e.target);
     await api("/settings", "PUT", {
@@ -221,19 +260,40 @@ function settings() {
     });
     state.me = await api("/me");
     $("dialog").close();
+    const language = $("lang");
+    if (language) language.value = state.me.language;
+    window.dispatchEvent(new Event("preferenceschanged"));
     note("Settings saved.");
-  };
-  $("logout").onclick = async () => {
+  });
+  $("logout").onclick = action(async () => {
     await api("/logout", "POST");
     $("dialog").close();
     auth();
-  };
+  });
 }
+$("main").addEventListener("change", (event) => {
+  if (event.target.id !== "classChoice") return;
+  state.id = Number(event.target.value);
+  go(state.tab);
+});
+window.addEventListener("sessionexpired", () => {
+  auth();
+  note("Your session expired. Log in again.");
+});
+new ResizeObserver(() => {
+  document.documentElement.style.setProperty(
+    "--tab-height",
+    $("tabs").offsetHeight + "px",
+  );
+}).observe($("tabs"));
+setTimeout(() => $("splash")?.remove(), 1000);
+$("main").innerHTML = '<p role="status">Checking your session…</p>';
 try {
-  state.me = await api("/me");
-  await go("Home");
+  if ((await api("/session")).signedIn) {
+    state.me = await api("/me");
+    await go("Home");
+  } else auth();
 } catch (e) {
   auth();
   if (e.status !== 401) note(e.message);
 }
-setTimeout(() => $("splash").remove(), 1000);

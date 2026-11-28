@@ -111,6 +111,8 @@ app.use("/api", (req, res, next) => {
       .prepare("SELECT teacher FROM session WHERE token=? AND expires>?")
       .get(req.token, Date.now())?.teacher;
   }
+  if (req.path === "/session" && req.method === "GET")
+    return res.json({ signedIn: !!req.teacher });
   if (!req.teacher)
     return res.status(401).json({ error: "Please log in to continue." });
   next();
@@ -218,15 +220,13 @@ app.put("/api/settings", (req, res) => {
 });
 app.use((err, req, res, next) => {
   const duplicate = err.code === "SQLITE_CONSTRAINT_UNIQUE";
-  res
-    .status(duplicate ? 409 : err.status || 500)
-    .json({
-      error: duplicate
-        ? "That roll number is already in this class."
-        : err.status
-          ? err.message
-          : "Something went wrong. Please try again.",
-    });
+  res.status(duplicate ? 409 : err.status || 500).json({
+    error: duplicate
+      ? "That roll number is already in this class."
+      : err.status
+        ? err.message
+        : "Something went wrong. Please try again.",
+  });
 });
 const port = process.argv.includes("--port")
   ? process.argv[process.argv.indexOf("--port") + 1]

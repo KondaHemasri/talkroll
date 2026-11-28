@@ -70,3 +70,27 @@ For direct local development with Node 20, run npm ci, npm test and npm start. P
 - Names can be stored in any of the three scripts. Cross-script matching uses explicit aliases in public/keywords.js. A roll number works independently of spelling. The same file contains the extensible vocabulary. Say one status or score per student.
 - A draft belongs to the currently open class, date and exam. Confirm before leaving or switching registers. Undo is session-time limited and becomes unavailable after a server restart or a conflicting save.
 - This is a local classroom app. Keep the data directory private and back it up with the service stopped.
+
+## Browser smoke check
+
+Start the app on localhost:3000, then run the following command on a machine with Playwright and Chromium available. Playwright is used only by the smoke script. The app's package manifest, lockfile and Docker image require no additional dependencies.
+
+~~~sh
+node smoke.cjs
+~~~
+
+Set NODE_PATH if Playwright is installed in a separate test-tools directory, CHROMIUM_PATH to use a system Chromium executable, or TALKROLL_URL to target a different local port. Use a disposable database for this check. Each run creates demo workspaces and test signups.
+
+The script runs at 390 and 1440 pixels, opens every demo class, exercises roster and register row actions, changes and checks preferences, imports rosters, saves and undoes a register, and reads the actual Excel and CSV downloads. It checks visible button labels, icons and height, tracks exercised action types, checks horizontal overflow and verifies that the final table row scrolls above the navigation. Browser errors and unexpected failed responses fail the run. A separate recovery scenario deliberately fails requests and expires the session. Speech recognition events are simulated so no microphone is required.
+
+## Interface and recovery
+
+| Screen | Behavior |
+| --- | --- |
+| Splash and sign-in | The splash dismisses while the session check runs. Login, sign-up and demo entry show request progress. |
+| Home and navigation | Each class card opens that register. Empty workspaces offer Add class. Fast tab changes keep the latest selection. Failed navigation offers Retry. |
+| Take | Empty classes link to Students. The review explains what enables Confirm. Unrecognized input shows three examples. The typed command works with microphone permission denied or recognition unavailable. Undo appears beside the review and stays accessible after navigating. |
+| Students and import preview | Empty rosters explain how to add students. Preview shows why an import is blocked. The same file can be selected again after cancellation or correction. |
+| Reports and export | Empty reports link to the corresponding register. Failed report loads offer Retry. Download errors appear in the export dialog. |
+| Profile | Logout and session expiry clear the open workspace, dismiss dialogs and stop the recorder. |
+| Long lists | Content reserves space for the measured tab bar and device safe area. Narrow tables wrap within the viewport. |

@@ -37,6 +37,8 @@ export const btn = (id, label, k = "check", cls = "", type = "button") =>
   id +
   '" class="' +
   cls +
+  '" aria-label="' +
+  esc(label) +
   '">' +
   icon(k) +
   esc(label) +
@@ -58,15 +60,52 @@ export const pretty = (d) =>
         year: "numeric",
       })
     : "Not taken yet";
-export async function api(url, method = "GET", body) {
-  const r = await fetch("/api" + url, {
-    method,
-    headers: { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const v = await r.json();
-  if (!r.ok) throw Object.assign(new Error(v.error), { status: r.status });
-  return v;
+let pending = 0;
+export async function request(url, method = "GET", body, download = false) {
+  pending++;
+  $("network").hidden = false;
+  try {
+    const response = await fetch("/api" + url, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(30000),
+    });
+    if (!response.ok) {
+      const expired = response.status === 401 && !!state.me;
+      if (expired) {
+        window.dispatchEvent(new Event("sessionexpired"));
+      }
+      const detail = await response.json().catch(() => ({}));
+      throw Object.assign(
+        new Error(
+          expired
+            ? "Your session expired. Log in again."
+            : detail.error || "Request failed. Please retry.",
+        ),
+        { status: response.status },
+      );
+    }
+    return await (download ? response.blob() : response.json());
+  } catch (error) {
+    if (error.name === "TimeoutError" || error instanceof TypeError)
+      throw Error(
+        "Could not reach TalkRoll. Check your connection and try again.",
+      );
+    throw error;
+  } finally {
+    if (--pending === 0) $("network").hidden = true;
+  }
+}
+export const api = request;
+export function emptyState(message, label, action) {
+  return (
+    '<section class="panel stack"><p>' +
+    esc(message) +
+    "</p>" +
+    btn("emptyAction", label, action) +
+    "</section>"
+  );
 }
 export const endpoint = (tail) => "/classes/" + state.id + tail;
 export const form = (f) => Object.fromEntries(new FormData(f));
@@ -82,6 +121,7 @@ export const field = (name, label, value = "", type = "text") =>
   '"></label>';
 export function modal(html) {
   $("dialogBody").innerHTML = '<div class="stack">' + html + "</div>";
+  $("dialogBody").querySelector("h2").id = "dialogTitle";
   if (!$("dialog").open) $("dialog").showModal();
   $("closeModal")?.addEventListener("click", () => $("dialog").close());
 }
@@ -94,19 +134,28 @@ export function note(message, duration = 4800) {
   el.textContent = message;
   timer = setTimeout(() => (el.hidden = true), duration);
 }
-window.addEventListener("unhandledrejection", (e) => {
-  const msg = e.reason?.message || "Please try again.";
-  if ($("dialog").open) {
-    let p = $("dialogError");
-    if (!p) {
-      p = document.createElement("p");
-      p.id = "dialogError";
-      p.setAttribute("role", "alert");
-      $("dialogBody").append(p);
+export function action(handler) {
+  let pending = false;
+  return async (event) => {
+    event.preventDefault();
+    if (pending) return;
+    pending = true;
+    $("dialogError")?.remove();
+    try {
+      await handler(event);
+    } catch (error) {
+      if ($("dialog").open) {
+        const p = document.createElement("p");
+        p.id = "dialogError";
+        p.setAttribute("role", "alert");
+        p.textContent = error.message;
+        $("dialogBody").append(p);
+      } else note(error.message);
+    } finally {
+      pending = false;
     }
-    p.textContent = msg;
-  } else note(msg);
-});
+  };
+}
 export function chooser() {
   return (
     '<label>Class<select id="classChoice">' +

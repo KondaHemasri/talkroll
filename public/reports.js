@@ -1,16 +1,19 @@
 import {
   $,
   api,
+  action,
   btn,
   cancel,
   chooser,
   endpoint,
   esc,
   field,
+  emptyState,
+  request,
   modal,
   today,
 } from "./shared.js";
-export function reports() {
+export function reports(openRegister) {
   const date = today(),
     start = new Date(Date.parse(date) - 29 * 86400000)
       .toISOString()
@@ -34,28 +37,43 @@ export function reports() {
     '</div><div id="reportBody" class="panel stack"></div></section>';
   const body = $("reportBody");
   function draw() {
+    if (
+      (current === "attendance" && !data.attendance.some((r) => r.Recorded)) ||
+      (current === "marks" && !data.marks.length)
+    ) {
+      body.innerHTML = emptyState(
+        "No " + current + " recorded in this date range.",
+        "Open register",
+        "book",
+      );
+      $("emptyAction").onclick = () => openRegister(current);
+      if (current === "marks" || !data.attendance.length) return;
+    }
     if (current === "attendance") {
-      body.innerHTML =
+      if (data.attendance.some((r) => r.Recorded)) body.replaceChildren();
+      body.insertAdjacentHTML(
+        "beforeend",
         '<h2>Attendance by student</h2><p>Late counts as attended. Students below 75% are highlighted.</p><div class="list"><table><thead><tr><th>Roll</th><th>Student</th><th>Attended</th><th>Recorded</th><th>Attendance</th></tr></thead><tbody>' +
-        data.attendance
-          .map(
-            (r) =>
-              "<tr><td>" +
-              r.Roll +
-              "</td><td>" +
-              esc(r.Name) +
-              "</td><td>" +
-              (r.Present + r.Late) +
-              "</td><td>" +
-              r.Recorded +
-              '</td><td><span class="pill ' +
-              (r.Percentage !== null && r.Percentage < 75 ? "absent" : "") +
-              '">' +
-              (r.Percentage === null ? "—" : r.Percentage + "%") +
-              "</span></td></tr>",
-          )
-          .join("") +
-        "</tbody></table></div>";
+          data.attendance
+            .map(
+              (r) =>
+                "<tr><td>" +
+                r.Roll +
+                "</td><td>" +
+                esc(r.Name) +
+                "</td><td>" +
+                (r.Present + r.Late) +
+                "</td><td>" +
+                r.Recorded +
+                '</td><td><span class="pill ' +
+                (r.Percentage !== null && r.Percentage < 75 ? "absent" : "") +
+                '">' +
+                (r.Percentage === null ? "—" : r.Percentage + "%") +
+                "</span></td></tr>",
+            )
+            .join("") +
+          "</tbody></table></div>",
+      );
     } else {
       body.innerHTML =
         '<h2>Exam marks</h2><label>Exam<select id="examFilter"><option value="">All exams</option>' +
@@ -100,13 +118,22 @@ export function reports() {
       to = document.querySelector("[name=to]").value;
     valid = false;
     $("export").disabled = true;
+    $("export").setAttribute("aria-describedby", "reportBody");
     params = new URLSearchParams({ from, to });
     if (!from || !to || from > to) {
       body.textContent = "Choose a start date on or before the end date.";
       return;
     }
     body.textContent = "Loading report…";
-    const result = await api(path + "?" + params);
+    let result;
+    try {
+      result = await api(path + "?" + params);
+    } catch (error) {
+      if (i !== serial || !body.isConnected) return;
+      body.innerHTML = emptyState(error.message, "Retry report", "back");
+      $("emptyAction").onclick = load;
+      return;
+    }
     if (i !== serial || !body.isConnected) return;
     data = result;
     valid = true;
@@ -137,16 +164,18 @@ export function reports() {
       ["excel", "xlsx"],
       ["csv", "csv"],
     ])
-      $(id).onclick = () => {
+      $(id).onclick = action(async () => {
         query.set("format", format);
         const a = document.createElement("a");
-        a.href = "/api" + path + "?" + query;
-        a.download = "";
+        const blob = await request(path + "?" + query, "GET", undefined, true);
+        a.href = URL.createObjectURL(blob);
+        a.download = "TalkRoll-" + current + "." + format;
+        setTimeout(() => URL.revokeObjectURL(a.href), 60000);
         document.body.append(a);
         a.click();
         a.remove();
         $("dialog").close();
-      };
+      });
   };
   return load();
 }
