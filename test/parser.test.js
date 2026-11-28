@@ -85,3 +85,33 @@ test("rest default", () =>
   assert.ok(parse("everyone else present", roster).rest));
 for (const s of ["yes", "haan", "avunu", "हाँ", "అవును"])
   test(s, () => assert.ok(parse(s, roster).confirm));
+
+const matchingRoster = [
+  "Prakash Rao", "Geetha Reddy", "Ravi Kumar", "Ravi Teja", "Sita Reddy", "Anil Rao",
+].map((name, i) => ({ name, id: i + 1, roll: i + 1 }));
+
+for (const [spoken, expected] of [
+  ["Pranav", []],
+  ["Zorro", []],
+  ["Ravi", ["Ravi Kumar", "Ravi Teja"]],
+  ["Seetha", ["Sita Reddy"]],
+  ["Aneel", ["Anil Rao"]],
+]) {
+  test("spoken first name: " + spoken, () => {
+    const [entry] = parse(spoken + " absent", matchingRoster).entries;
+    assert.deepEqual(entry.choices.map(student => student.name), expected);
+    if (!expected.length) assert.equal(entry.confidence, 0);
+  });
+}
+
+test("first-name edit limit uses the spoken first name, even with a shared surname", () => {
+  for (const [spoken, name, matches] of [
+    ["Kiran", "Kirat", true],
+    ["Kiran Rao", "Kipal Rao", false],
+    ["Kirana", "Kipala", true],
+    ["Kirana Rao", "Kipalu Rao", false],
+  ]) {
+    const [entry] = parse(spoken + " absent", [{ id: 1, roll: 1, name }]).entries;
+    assert.equal(entry.choices.length, Number(matches), spoken + " / " + name);
+  }
+});

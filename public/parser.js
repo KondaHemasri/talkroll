@@ -79,28 +79,36 @@ function match(target, roster) {
     return { choices: s ? [s] : [], confidence: s ? 1 : 0 };
   }
   const key = nameKey(target);
-  const ranked = roster
-    .map((s) => {
-      const full = nameKey(s.name);
-      const score = Math.max(
-        ...[full, full.split(" ")[0]].map((v) => {
-          if (key === v) return 1;
-          const raw = 1 - distance(key, v) / Math.max(key.length, v.length, 1);
-          return Math.min(
-            0.98,
-            raw + (phonetic(key) === phonetic(v) ? 0.08 : 0),
-          );
-        }),
-      );
-      return { s, score };
-    })
-    .sort((a, b) => b.score - a.score);
-  const best = ranked[0]?.score || 0;
-  if (best < 0.55) return { choices: [], confidence: 0 };
+  const first = key.split(" ")[0];
+  const maxEdits = first.length < 6 ? 1 : 2;
+  const sound = phonetic(first);
+  const ranked = [];
+  for (const s of roster) {
+    const full = nameKey(s.name);
+    const given = full.split(" ")[0];
+    const edits = distance(first, given);
+    const sameSound = sound === phonetic(given);
+    if (edits > maxEdits && !sameSound) continue;
+
+    // A supplied surname helps distinguish students who share a first name.
+    const candidate = key === first ? given : full;
+    let score = 1;
+    if (key !== candidate) {
+      const difference = key === first ? edits : distance(key, candidate);
+      const similarity = 1 - difference / Math.max(key.length, candidate.length);
+      const phoneticMatch = key === first ? sameSound : phonetic(key) === phonetic(full);
+      score = phoneticMatch ? Math.max(0.95, similarity) : similarity;
+      if (key !== first && score < 0.55) continue;
+    }
+    ranked.push({ s, score });
+  }
+  if (!ranked.length) return { choices: [], confidence: 0 };
+  ranked.sort((a, b) => b.score - a.score);
+  const best = ranked[0].score;
   return {
     choices: ranked
       .filter((r) =>
-        best === 1 ? r.score === 1 : r.score >= Math.max(0.55, best - 0.08),
+        best === 1 ? r.score === 1 : r.score >= best - 0.08,
       )
       .map((r) => r.s),
     confidence: best,
