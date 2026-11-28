@@ -1,0 +1,16 @@
+{
+  "name": "talkroll",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test",
+    "dev": "node server.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "11.10.0",
+    "express": "4.21.2",
+    "xlsx": "0.18.5"
+  }
+}

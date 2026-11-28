@@ -1,0 +1,11 @@
+services:
+  talkroll:
+    build: .
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./data:/app/data
+    environment:
+      PORT: 3000
+      SESSION_SECRET: ${SESSION_SECRET:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}

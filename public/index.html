@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#CDEB45" />
+    <title>TalkRoll · Teacher workspace</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/vendor/xlsx.js"></script>
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <div id="splash" aria-label="TalkRoll loading">
+      <strong>TalkRoll<span>.</span></strong>
+    </div>
+    <header>
+      <div class="wrap mast">
+        <div class="brand">
+          <b class="mark"><i></i><i></i><i></i><i></i></b>TalkRoll<span>.</span>
+        </div>
+        <div id="profile"></div>
+      </div>
+    </header>
+    <main id="main" class="wrap"></main>
+    <nav id="tabs" hidden aria-label="Workspace"></nav>
+    <dialog id="dialog"><div id="dialogBody"></div></dialog>
+    <div id="toast" role="status" hidden></div>
+  </body>
+</html>
