@@ -503,7 +503,8 @@ export async function take(initialMode = "attendance") {
       return;
     }
     const misunderstood =
-      p.errors.length || (!p.entries.length && !p.rest && p.maximum === limit);
+      p.errors.length || p.entries.some(entry => !entry.choices.length) ||
+      (!p.entries.length && !p.rest && p.maximum === limit);
     $("retryHelp").textContent = misunderstood
       ? "Try again with a name or roll number. " +
         (mode === "marks"

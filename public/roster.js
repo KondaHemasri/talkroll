@@ -97,7 +97,7 @@ export function students(refresh) {
     }
     if (data.length > 5001)
       throw Error("Import at most 5,000 students at a time.");
-    preview(data, refresh);
+    if (e.target.isConnected) preview(data, refresh);
   });
   for (const s of state.roster) {
     $("edit" + s.id).onclick = () => studentForm(refresh, s);

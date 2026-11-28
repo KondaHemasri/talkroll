@@ -133,7 +133,9 @@ function home() {
     esc(state.me.name) +
     '.</h1></div></div><section class="hero"><div><h2>Take attendance</h2><p>Speak names or roll numbers to fill your register.</p></div>' +
     btn("takeNow", "Start register", "mic", "primary") +
-    '</section><h2>Your classes</h2><div class="grid">' +
+    "</section><h2>Your classes</h2>" +
+    (state.classes.length ? "" : "<p>No classes yet. Add your first class to start a register.</p>") +
+    '<div class="grid">' +
     state.classes
       .map(
         (c) =>
